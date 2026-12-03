@@ -1,930 +1,174 @@
-<!DOCTYPE html>
-<html lang="pt">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Livro Cirúrgico ORL</title>
-<style>
-  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap');
-  :root {
-    --ink:#0f1923;--ink-soft:#3a4a57;--ink-mute:#7a8c99;--rule:#d0dae0;
-    --bg:#f6f8fa;--surface:#fff;--accent:#1a5f7a;--accent-lt:#e8f4f8;
-    --danger:#c0392b;--ouvido:#2e86c1;--nariz:#27ae60;--pediatrica:#8e44ad;
-    --laringo:#d68910;--cervical:#c0392b;--plastica:#6d4c8e;--saos:#0e7c7b;
+// ============================================================
+//  LIVRO CIRÚRGICO ORL — Resumo Diário por Email
+//  
+//  INSTRUÇÕES:
+//  1. Abre o teu Apps Script (o que já tens ligado à Sheet)
+//  2. Clica no "+" ao lado de "Ficheiros" para criar um novo ficheiro
+//  3. Chama-lhe "EmailDiario"
+//  4. Cola este código
+//  5. Guarda (Cmd+S)
+//  6. Para ativar o envio automático:
+//     - Clica no ícone do relógio (Acionadores) no menu lateral esquerdo
+//     - Clica em "+ Adicionar acionador"
+//     - Função: enviarResumoDiario
+//     - Origem do evento: Baseado no tempo
+//     - Tipo: Temporizador diário
+//     - Hora: 21:00 - 22:00 (ou a hora que preferires)
+//     - Clica em Guardar
+// ============================================================
+
+const EMAIL_DESTINO = 'hsm.otorrino@gmail.com';
+const EMAIL_REMETENTE_NOME = 'Livro Cirúrgico ORL — CHULN · HSM';
+
+function enviarResumoDiario() {
+  const hoje = new Date();
+  const dataHoje = Utilities.formatDate(hoje, 'Europe/Lisbon', 'yyyy-MM-dd');
+  const dataHojeFormatada = Utilities.formatDate(hoje, 'Europe/Lisbon', 'dd/MM/yyyy');
+
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Registos');
+  if (!sheet) return;
+
+  const dados = sheet.getDataRange().getValues();
+  if (dados.length <= 1) {
+    enviarEmailSemRegistos(dataHojeFormatada);
+    return;
   }
-  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
-  body{font-family:'IBM Plex Sans',sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.5;min-height:100vh}
 
-  /* HEADER */
-  header{background:var(--ink);color:#fff;padding:0 24px;display:flex;align-items:center;justify-content:space-between;height:56px;position:sticky;top:0;z-index:100}
-  .logo{font-family:'IBM Plex Mono',monospace;font-size:13px;letter-spacing:.12em;text-transform:uppercase;display:flex;align-items:center;gap:12px}
-  .logo-badge{background:var(--accent);color:#fff;padding:2px 8px;font-size:11px;letter-spacing:.08em;border-radius:2px}
-  .header-actions{display:flex;gap:8px;align-items:center}
-  .sync-status{font-size:11px;color:rgba(255,255,255,.6);font-family:'IBM Plex Mono',monospace;letter-spacing:.04em}
-  .sync-status.ok{color:#5dde8a}
-  .sync-status.err{color:#ff7b6b}
-  .sync-status.loading{color:#ffd97b}
+  // Filtrar registos de hoje
+  const registosHoje = dados.slice(1).filter(row => {
+    const dataRegisto = row[1]; // coluna 'data'
+    return dataRegisto === dataHoje;
+  });
 
-  /* LAYOUT */
-  .shell{max-width:1260px;margin:0 auto;padding:24px 20px}
-
-  /* CONFIG BANNER */
-  .config-banner{background:#fffbe6;border:1px solid #f0d060;border-radius:6px;padding:16px 20px;margin-bottom:20px;display:flex;gap:16px;align-items:flex-start}
-  .config-banner.hidden{display:none}
-  .config-banner-icon{font-size:22px;flex-shrink:0}
-  .config-banner h3{font-size:14px;font-weight:600;margin-bottom:6px;color:#7a5c00}
-  .config-banner p{font-size:13px;color:#5a4200;line-height:1.6}
-  .config-banner code{background:#f5e97a;padding:1px 5px;border-radius:3px;font-size:12px;font-family:'IBM Plex Mono',monospace}
-  .config-url-row{display:flex;gap:8px;margin-top:10px}
-  .config-url-row input{flex:1;padding:7px 10px;border:1px solid #c8a820;border-radius:4px;font-family:'IBM Plex Mono',monospace;font-size:12px;background:#fffef5}
-  .config-url-row input:focus{outline:none;border-color:#8a6a00}
-
-  /* STATS */
-  .stats-bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:24px}
-  .stat-card{background:var(--surface);border:1px solid var(--rule);border-radius:4px;padding:14px 16px}
-  .stat-num{font-family:'IBM Plex Mono',monospace;font-size:26px;font-weight:600;color:var(--accent);line-height:1}
-  .stat-label{font-size:11px;color:var(--ink-mute);text-transform:uppercase;letter-spacing:.08em;margin-top:4px}
-  .area-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:middle;flex-shrink:0}
-  .dot-ouvido{background:var(--ouvido)}.dot-nariz{background:var(--nariz)}.dot-pediatrica{background:var(--pediatrica)}.dot-laringo{background:var(--laringo)}.dot-cervical{background:var(--cervical)}.dot-plastica{background:var(--plastica)}.dot-saos{background:var(--saos)}
-  .pill-plastica{background:#f0eaf7;color:var(--plastica)}
-  .pill-saos{background:#e0f4f4;color:var(--saos)}
-
-  /* TOOLBAR */
-  .toolbar{display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;align-items:center}
-  .search-wrap{flex:1;min-width:200px;position:relative}
-  .search-wrap input{width:100%;padding:8px 12px 8px 34px;border:1px solid var(--rule);border-radius:4px;font-family:inherit;font-size:13px;background:var(--surface);color:var(--ink)}
-  .search-wrap::before{content:'⌕';position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--ink-mute);font-size:16px}
-  select.filter{padding:8px 10px;border:1px solid var(--rule);border-radius:4px;font-family:inherit;font-size:13px;background:var(--surface);color:var(--ink);cursor:pointer}
-  .btn{padding:8px 14px;border:none;border-radius:4px;font-family:inherit;font-size:13px;font-weight:500;cursor:pointer;transition:opacity .15s;white-space:nowrap}
-  .btn:hover{opacity:.85}
-  .btn-primary{background:var(--accent);color:#fff}
-  .btn-ghost{background:var(--surface);border:1px solid var(--rule);color:var(--ink-soft)}
-  .btn-danger{background:var(--danger);color:#fff}
-  .btn-sm{padding:5px 10px;font-size:12px}
-  .btn-add{background:var(--accent-lt);color:var(--accent);border:1px dashed var(--accent);font-size:12px;padding:6px 12px}
-
-  /* TABLE */
-  .table-wrap{background:var(--surface);border:1px solid var(--rule);border-radius:4px;overflow-x:auto}
-  table{width:100%;border-collapse:collapse;font-size:13px}
-  thead tr{background:var(--ink);color:#fff}
-  th{padding:10px 12px;font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.06em;text-transform:uppercase;font-weight:600;text-align:left;white-space:nowrap}
-  tbody tr{border-bottom:1px solid var(--rule);transition:background .1s}
-  tbody tr:last-child{border-bottom:none}
-  tbody tr:hover{background:var(--accent-lt)}
-  td{padding:10px 12px;color:var(--ink-soft);vertical-align:middle}
-  td.mono{font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--ink-mute)}
-  td.patient-name{font-weight:500;color:var(--ink)}
-  .area-pill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:500;white-space:nowrap}
-  .pill-ouvido{background:#dbeeff;color:var(--ouvido)}.pill-nariz{background:#d5f5e3;color:#1e8449}.pill-pediatrica{background:#f0e6ff;color:#6c3483}.pill-laringo{background:#fef9e7;color:#9a6910}.pill-cervical{background:#fdecea;color:var(--cervical)}
-  .proc-list{display:flex;flex-direction:column;gap:3px}
-  .proc-item{font-size:12px;color:var(--ink-soft)}
-  .proc-surgeon-tag{font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--ink-mute);background:var(--bg);border:1px solid var(--rule);border-radius:3px;padding:0 5px;margin-left:4px}
-  .tag-list{display:flex;flex-wrap:wrap;gap:4px}
-  .tag{font-size:11px;background:var(--accent-lt);color:var(--accent);border:1px solid #b5d9e8;border-radius:3px;padding:1px 7px;white-space:nowrap}
-  .lat-tag{font-size:10px;font-family:'IBM Plex Mono',monospace;background:#f0f4f7;color:var(--ink-mute);border:1px solid var(--rule);border-radius:3px;padding:1px 6px;margin-left:4px;white-space:nowrap}
-  .lat-D{background:#e8f4ff;color:#1a5f7a;border-color:#b5d9e8}
-  .lat-E{background:#fff0e8;color:#b84a00;border-color:#f5c9a0}
-  .lat-B{background:#edf7ee;color:#1a6b2a;border-color:#a8ddb0}
-  .lat-NA{background:#f5f5f5;color:#888;border-color:#ccc}
-  .empty-row td{text-align:center;padding:40px;color:var(--ink-mute);font-style:italic}
-
-  /* MODAL */
-  .modal-bg{display:none;position:fixed;inset:0;background:rgba(15,25,35,.55);z-index:200;align-items:center;justify-content:center;padding:16px}
-  .modal-bg.open{display:flex}
-  .modal{background:var(--surface);border-radius:6px;width:100%;max-width:720px;max-height:92vh;overflow-y:auto;box-shadow:0 24px 60px rgba(0,0,0,.25)}
-  .modal-header{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--rule);background:var(--ink);color:#fff;border-radius:6px 6px 0 0;position:sticky;top:0;z-index:10}
-  .modal-title{font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:.1em;text-transform:uppercase}
-  .modal-close{background:none;border:none;color:#fff;font-size:20px;cursor:pointer;line-height:1;opacity:.7}
-  .modal-close:hover{opacity:1}
-  .modal-body{padding:20px}
-  .modal-footer{padding:14px 20px;border-top:1px solid var(--rule);display:flex;justify-content:flex-end;gap:8px;background:var(--bg);border-radius:0 0 6px 6px}
-
-  /* FORM */
-  .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-  .form-group{display:flex;flex-direction:column;gap:4px}
-  .form-group.full{grid-column:1/-1}
-  label{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--ink-soft)}
-  label .required{color:var(--danger)}
-  input[type=text],input[type=date],select,textarea{padding:8px 10px;border:1px solid var(--rule);border-radius:4px;font-family:inherit;font-size:13px;color:var(--ink);background:var(--surface);transition:border-color .15s}
-  input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
-  textarea{resize:vertical;min-height:80px}
-  .form-section-title{font-family:'IBM Plex Mono',monospace;font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--ink-mute);border-bottom:1px solid var(--rule);padding-bottom:4px;margin-bottom:2px;grid-column:1/-1}
-
-  /* MULTI-SELECT */
-  .multiselect-wrap{position:relative;grid-column:1/-1}
-  .multiselect-trigger{width:100%;padding:8px 10px;border:1px solid var(--rule);border-radius:4px;font-family:inherit;font-size:13px;color:var(--ink);background:var(--surface);cursor:pointer;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:38px}
-  .multiselect-trigger:focus{outline:none;border-color:var(--accent)}
-  .multiselect-trigger-tags{display:flex;flex-wrap:wrap;gap:4px;flex:1}
-  .multiselect-trigger-placeholder{color:var(--ink-mute)}
-  .multiselect-trigger-arrow{color:var(--ink-mute);font-size:11px;flex-shrink:0}
-  .multiselect-dropdown{display:none;position:absolute;top:calc(100% + 4px);left:0;right:0;background:var(--surface);border:1px solid var(--rule);border-radius:4px;box-shadow:0 8px 24px rgba(0,0,0,.12);z-index:500;max-height:240px;overflow-y:auto}
-  .multiselect-dropdown.open{display:block}
-  .multiselect-search{padding:8px 10px;border:none;border-bottom:1px solid var(--rule);width:100%;font-family:inherit;font-size:13px;background:var(--bg)}
-  .multiselect-search:focus{outline:none}
-  .multiselect-option{padding:8px 10px;cursor:pointer;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink)}
-  .multiselect-option:hover,.multiselect-option.selected{background:var(--accent-lt)}
-  .multiselect-option input[type=checkbox]{accent-color:var(--accent);width:14px;height:14px;flex-shrink:0}
-  .multiselect-empty{padding:10px;color:var(--ink-mute);font-size:13px;text-align:center}
-
-  /* PROC BLOCKS */
-  #procsContainer{display:flex;flex-direction:column;gap:10px;grid-column:1/-1}
-  .proc-block{border:1px solid var(--rule);border-radius:5px;padding:12px 14px;background:var(--bg)}
-  .proc-block-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
-  .proc-block-num{font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--ink-mute);text-transform:uppercase;letter-spacing:.08em}
-  .proc-block-inner{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-  .proc-block-inner .proc-desc-wrap{grid-column:1/-1;position:relative}
-  .btn-remove-proc{background:none;border:none;color:var(--ink-mute);cursor:pointer;font-size:16px;line-height:1;padding:0 4px}
-  .btn-remove-proc:hover{color:var(--danger)}
-
-  /* AUTOCOMPLETE */
-  .autocomplete-wrap{position:relative}
-  .autocomplete-input{width:100%;padding:8px 10px;border:1px solid var(--rule);border-radius:4px;font-family:inherit;font-size:13px;color:var(--ink);background:var(--surface)}
-  .autocomplete-input:focus{outline:none;border-color:var(--accent)}
-  .autocomplete-dropdown{display:none;position:absolute;top:calc(100% + 2px);left:0;right:0;background:var(--surface);border:1px solid var(--rule);border-radius:4px;box-shadow:0 8px 24px rgba(0,0,0,.14);z-index:600;max-height:220px;overflow-y:auto}
-  .autocomplete-dropdown.open{display:block}
-  .autocomplete-group-label{padding:5px 10px 3px;font-family:'IBM Plex Mono',monospace;font-size:9px;text-transform:uppercase;letter-spacing:.1em;color:var(--ink-mute);background:var(--bg);border-bottom:1px solid var(--rule);position:sticky;top:0}
-  .autocomplete-option{padding:7px 12px;font-size:13px;color:var(--ink);cursor:pointer}
-  .autocomplete-option:hover,.autocomplete-option.active{background:var(--accent-lt);color:var(--accent)}
-  .autocomplete-empty{padding:10px 12px;color:var(--ink-mute);font-size:13px}
-
-  /* DETAIL */
-  .detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-  .detail-field.full{grid-column:1/-1}
-  .detail-key{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--ink-mute);margin-bottom:2px}
-  .detail-val{font-size:14px;color:var(--ink)}
-  .detail-val.mono{font-family:'IBM Plex Mono',monospace;font-size:13px}
-  .proc-detail-block{border:1px solid var(--rule);border-radius:4px;padding:10px 12px;background:var(--bg);margin-bottom:6px}
-  .proc-detail-block:last-child{margin-bottom:0}
-  .proc-detail-label{font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--ink-mute);text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px}
-  .proc-detail-desc{font-size:13px;color:var(--ink)}
-  .proc-detail-meta{font-size:12px;color:var(--ink-mute);margin-top:3px}
-
-  /* PAGINATION */
-  .pagination{display:flex;align-items:center;justify-content:space-between;margin-top:14px;font-size:12px;color:var(--ink-mute)}
-  .page-btns{display:flex;gap:4px}
-  .page-btns button{width:28px;height:28px;border:1px solid var(--rule);background:var(--surface);border-radius:4px;cursor:pointer;font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--ink-soft)}
-  .page-btns button.active{background:var(--accent);color:#fff;border-color:var(--accent)}
-
-  /* TOAST */
-  .toast{position:fixed;bottom:24px;right:24px;background:var(--ink);color:#fff;padding:10px 18px;border-radius:4px;font-size:13px;font-weight:500;z-index:999;opacity:0;transform:translateY(8px);transition:opacity .2s,transform .2s;pointer-events:none}
-  .toast.show{opacity:1;transform:translateY(0)}
-  .toast.success{border-left:4px solid #27ae60}
-  .toast.error{border-left:4px solid var(--danger)}
-
-  @media(max-width:600px){
-    .form-grid,.proc-block-inner,.detail-grid{grid-template-columns:1fr}
-    .proc-block-inner .proc-desc-wrap{grid-column:1}
-    .logo-badge{display:none}
-    header{padding:0 12px}
+  if (registosHoje.length === 0) {
+    enviarEmailSemRegistos(dataHojeFormatada);
+    return;
   }
-</style>
-</head>
-<body>
 
-<header>
-  <div class="logo">
-    <span>Livro Cirúrgico ORL</span>
-    <span class="logo-badge">CHULN · HSM</span>
-  </div>
-  <div class="header-actions">
-    <span class="sync-status" id="syncStatus">⏳ A ligar…</span>
-    <button class="btn btn-ghost btn-sm" onclick="exportCSV()">⬇ CSV</button>
-  </div>
-</header>
-
-<div class="shell">
-
-  <!-- CONFIG BANNER -->
-  <div class="config-banner" id="configBanner">
-    <div class="config-banner-icon">⚙️</div>
-    <div>
-      <h3>Configuração inicial — liga à Google Sheet</h3>
-      <p>
-        1. Abre o ficheiro <code>apps_script_livro_orl.js</code> e copia o conteúdo.<br>
-        2. Na tua Google Sheet: <strong>Extensões → Apps Script</strong> → cola o código → Guarda.<br>
-        3. <strong>Implementar → Nova implementação → Aplicação Web</strong><br>
-        &nbsp;&nbsp;&nbsp;• Executar como: <em>Eu</em> &nbsp;|&nbsp; Acesso: <em>Qualquer utilizador com conta Google</em><br>
-        4. Copia o URL gerado e cola aqui em baixo:
-      </p>
-      <div class="config-url-row">
-        <input type="text" id="scriptUrlInput" placeholder="https://script.google.com/macros/s/…/exec">
-        <button class="btn btn-primary btn-sm" onclick="saveScriptUrl()">Ligar</button>
-      </div>
-    </div>
-  </div>
-
-  <div class="stats-bar" id="statsBar"></div>
-
-  <div class="toolbar">
-    <div class="search-wrap">
-      <input type="text" id="searchInput" placeholder="Pesquisar doente, NSC, diagnóstico, cirurgião…" oninput="renderTable()">
-    </div>
-    <select class="filter" id="filterArea" onchange="renderTable()">
-      <option value="">Todas as áreas</option>
-      <option value="Ouvido">Ouvido</option>
-      <option value="Nariz / Seios">Nariz / Seios</option>
-      <option value="Pediátrica">Pediátrica</option>
-      <option value="Laringologia">Laringologia</option>
-      <option value="Cervical">Cervical</option>
-      <option value="Cirurgia Plástica Facial">Cirurgia Plástica Facial</option>
-      <option value="SAOS">SAOS</option>
-    </select>
-    <select class="filter" id="filterSurgeon" onchange="renderTable()">
-      <option value="">Todos os cirurgiões</option>
-    </select>
-    <button class="btn btn-ghost btn-sm" onclick="loadFromSheet()" title="Recarregar da Sheet">↺</button>
-    <button class="btn btn-primary" onclick="openNewModal()">+ Nova Cirurgia</button>
-  </div>
-
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>Data</th><th>Doente</th><th>NSC</th><th>Diagnóstico</th>
-          <th>Procedimento(s)</th><th>Ajudante(s)</th><th>Área</th><th>Ações</th>
-        </tr>
-      </thead>
-      <tbody id="tableBody"></tbody>
-    </table>
-  </div>
-  <div class="pagination">
-    <span id="pageInfo"></span>
-    <div class="page-btns" id="pageBtns"></div>
-  </div>
-</div>
-
-<!-- MODAL: FORMULÁRIO -->
-<div class="modal-bg" id="formModal">
-  <div class="modal">
-    <div class="modal-header">
-      <span class="modal-title" id="formModalTitle">Nova Cirurgia</span>
-      <button class="modal-close" onclick="closeModal('formModal')">✕</button>
-    </div>
-    <div class="modal-body">
-      <div class="form-grid">
-        <span class="form-section-title">Identificação</span>
-        <div class="form-group">
-          <label>Data da Cirurgia <span class="required">*</span></label>
-          <input type="date" id="f_date">
-        </div>
-        <div class="form-group">
-          <label>Área(s) de Atuação <span class="required">*</span></label>
-          <div class="multiselect-wrap" id="areaWrap" style="grid-column:unset">
-            <button type="button" class="multiselect-trigger" id="areaTrigger" onclick="toggleDropdown('area')">
-              <span class="multiselect-trigger-tags" id="areaTags">
-                <span class="multiselect-trigger-placeholder">Selecionar área(s)…</span>
-              </span>
-              <span class="multiselect-trigger-arrow">▾</span>
-            </button>
-            <div class="multiselect-dropdown" id="areaDropdown">
-              <div id="areaOptions"></div>
-            </div>
-          </div>
-        </div>
-
-        <span class="form-section-title">Dados do Doente</span>
-        <div class="form-group">
-          <label>Nome Completo <span class="required">*</span></label>
-          <input type="text" id="f_name" placeholder="Nome do doente">
-        </div>
-        <div class="form-group">
-          <label>NSC <span class="required">*</span></label>
-          <input type="text" id="f_nsc" placeholder="Nº de Saúde do Cidadão">
-        </div>
-        <div class="form-group">
-          <label>Data de Nascimento</label>
-          <input type="date" id="f_dob">
-        </div>
-        <div class="form-group">
-          <label>Sexo</label>
-          <select id="f_sex">
-            <option value="">—</option><option>Masculino</option><option>Feminino</option>
-          </select>
-        </div>
-
-        <span class="form-section-title">Diagnóstico</span>
-        <div class="form-group full">
-          <label>Diagnóstico <span class="required">*</span></label>
-          <input type="text" id="f_dx" placeholder="ex. Otosclerose bilateral — Orelha direita">
-        </div>
-
-        <span class="form-section-title">Procedimento(s) Realizado(s)</span>
-        <div id="procsContainer"></div>
-        <div style="grid-column:1/-1">
-          <button class="btn btn-add" onclick="addProcBlock()">+ Adicionar procedimento</button>
-        </div>
-
-        <span class="form-section-title">Equipa Cirúrgica</span>
-        <div class="form-group full">
-          <label>Ajudante(s)</label>
-          <div class="multiselect-wrap" id="assistWrap">
-            <button type="button" class="multiselect-trigger" id="assistTrigger" onclick="toggleDropdown('assist')">
-              <span class="multiselect-trigger-tags" id="assistTags">
-                <span class="multiselect-trigger-placeholder">Selecionar ajudante(s)…</span>
-              </span>
-              <span class="multiselect-trigger-arrow">▾</span>
-            </button>
-            <div class="multiselect-dropdown" id="assistDropdown">
-              <input type="text" class="multiselect-search" placeholder="Filtrar…" oninput="filterOptions('assist',this.value)">
-              <div id="assistOptions"></div>
-            </div>
-          </div>
-        </div>
-
-        <span class="form-section-title">Anestesia</span>
-        <div class="form-group">
-          <label>Tipo de Anestesia</label>
-          <select id="f_anes_type">
-            <option value="">—</option><option>Geral</option><option>Local</option>
-            <option>Local + Sedação</option><option>Loco-regional</option>
-          </select>
-        </div>
-
-        <span class="form-section-title">Observações</span>
-        <div class="form-group full">
-          <label>Observações livres</label>
-          <textarea id="f_obs" rows="4" placeholder="Intercorrências, achados, material, tempo cirúrgico…"></textarea>
-        </div>
-      </div>
-    </div>
-    <div class="modal-footer">
-      <button class="btn btn-ghost" onclick="closeModal('formModal')">Cancelar</button>
-      <button class="btn btn-primary" onclick="saveRecord()">Guardar Registo</button>
-    </div>
-  </div>
-</div>
-
-<!-- MODAL: DETALHE -->
-<div class="modal-bg" id="detailModal">
-  <div class="modal">
-    <div class="modal-header">
-      <span class="modal-title">Detalhe do Registo</span>
-      <button class="modal-close" onclick="closeModal('detailModal')">✕</button>
-    </div>
-    <div class="modal-body">
-      <div class="detail-grid" id="detailContent"></div>
-    </div>
-    <div class="modal-footer">
-      <button class="btn btn-ghost btn-sm" id="detailEditBtn">Editar</button>
-      <button class="btn btn-danger btn-sm" id="detailDeleteBtn">Eliminar</button>
-      <button class="btn btn-primary btn-sm" onclick="closeModal('detailModal')">Fechar</button>
-    </div>
-  </div>
-</div>
-
-<div class="toast" id="toast"></div>
-
-<script>
-// ── TEAM & CATALOGUE (igual ao anterior) ──────────────────────────────────
-const TEAM = [
-  'Ana Rita Santos','António Fernandes','Beatriz Lima','Bernardo Alves',
-  'Bernardo Baptista','Borges Dinis','César Silva','Cláudia Rosa',
-  'David Farinha','Diana Correia','Diogo Tomé','Francisco Martins',
-  'Inês Martins','João Levy','Joana Pereira','José Lemos',
-  'Leonel Luís','Mafalda Oliveira','Marco Simão','Mariana Caetano',
-  'Mariana Calha','Mariana Correia','Maria José','Otília Ferrão',
-  'Paulo Martins','Paulo Pereira','Rita Peça','Rita Tomás',
-  'Rodrigo Franco','Tiago Eça','Tomás Carvalho','Victor Gouveia','Vítor Oliveira'
-];
-
-const PROC_CAT = {
-  'Ouvido':[
-    {group:'Ouvido externo',items:['Canaloplastia do CAE (exostoses)','Otoplastia','Drenagem de hematoma do pavilhão auricular','Excisão de lesão do pavilhão auricular','Cirurgia de estenose adquirida do CAE']},
-    {group:'Ouvido médio',items:['Miringotomia com colocação de tubos transtimpânicos (TTT)','Remoção de TTT','Timpanotomia exploradora','Miringoplastia (enxerto de gordura do lóbulo)','Timpanoplastia tipo I — fáscia temporalis / cartilagem','Timpanoplastia tipo II com ossiculoplastia (PORP)','Timpanoplastia tipo III com ossiculoplastia (TORP)','Mastoidectomia técnica fechada sem timpanoplastia','Mastoidectomia técnica fechada com timpanoplastia tipo I','Mastoidectomia técnica fechada com timpanoplastia tipo II (PORP)','Mastoidectomia técnica fechada com timpanoplastia tipo III (TORP)','Mastoidectomia técnica fechada com timpanoplastia tipo IV','Mastoidectomia técnica aberta sem timpanoplastia','Mastoidectomia técnica aberta — técnica de Bondy','Mastoidectomia técnica aberta com timpanoplastia tipo II (PORP)','Mastoidectomia técnica aberta com timpanoplastia tipo III (TORP)','Mastoidectomia técnica aberta com timpanoplastia tipo IV','Estapedotomia','Reforço da janela redonda']},
-    {group:'Ouvido avançado / Base lateral do crânio',items:['Implante coclear','Colocação de implante osteointegrado','Descompressão do nervo facial (3ª porção)','Encerramento de deiscência do canal semicircular lateral','Ressecção lateral do rochedo','Petrosectomia subtotal (lateral)','Petrosectomia total','Mastoidectomia radical com abordagem fossa média e redução de herniação meningoencefálica']},
-  ],
-  'Nariz / Seios':[
-    {group:'Septo e cornetos',items:[
-      'Septoplastia de Cottle',
-      'Septoplastia endoscópica',
-      'Turbinoplastia inferior (radiofrequência / eletrocauterização submucosa)',
-      'Turbinoplastia média (concha bolhosa)',
-      'Excisão de quisto nasogeniano',
-    ]},
-    {group:'CENS funcional',items:[
-      'Antrostomia maxilar',
-      'Antrostomia maxilar por abordagem pré-lacrimal',
-      'Etmoidectomia anterior + antrostomia maxilar',
-      'Etmoidectomia total',
-      'Esfenoidotomia',
-      'Sinusotomia frontal — Draf I',
-      'Sinusotomia frontal — Draf IIa',
-      'Sinusotomia frontal — Draf IIb',
-      'Sinusotomia frontal — Draf III',
-      'Dacriocistorrinostomia (DCR) endoscópica',
-      'Descompressão endoscópica da órbita',
-      'Laqueação da artéria esfenopalatina',
-      'Laqueação das artérias etmoidais',
-    ]},
-    {group:'CENS avançada / Base do crânio anterior — endoscópica',items:[
-      'Encerramento endoscópico de defeito de base de crânio — teto etmoidal',
-      'Encerramento endoscópico de defeito de base de crânio — frontal',
-      'Encerramento endoscópico de defeito de base de crânio — esfenoidal',
-      'Maxilectomia medial endoscópica tipo 1',
-      'Maxilectomia medial endoscópica tipo 2',
-      'Maxilectomia medial endoscópica tipo 3',
-      'Maxilectomia medial endoscópica tipo 4 (Denker endoscópica)',
-      'Nasofaringectomia endoscópica',
-      'Abordagem endonasal alargada — transelar (adenoma hipofisário)',
-      'Abordagem endonasal alargada — transclival (cordoma)',
-      'Abordagem endonasal alargada — transcribiforme',
-      'Abordagem transfenoidal transplanum (descompressão nervo e quiasma óptico)',
-      'Abordagem transmaxilar fossa infratemporal',
-      'Craniectomia anterior endoscópica',
-      'Encerramento de defeito de base de crânio anterior com retalho de pericrânio (moneybox technique)',
-    ]},
-    {group:'Abordagens externas',items:[
-      'Abordagem externa por incisão de Lynch',
-      'Abordagem externa por Weber-Ferguson',
-      'Abordagem externa sublabial — Denker clássico',
-      'Abordagem externa midfacial degloving',
-      'Abordagem externa da órbita com transposição orbitária',
-      'Confecção de retalho bicoronal',
-      'Sinusotomia frontal por via externa (bicoronal)',
-      'Drenagem de abcesso supraorbitário',
-    ]},
-    {group:'Oncológica / Outras',items:[
-      'Encerramento de fístula oro-antral',
-      'Rinectomia total',
-      'Exenteração orbitária',
-    ]},
-  ],
-  'Pediátrica':[
-    {group:'Orofaringe / adenoides',items:['Adenoidectomia','Amigdalectomia','Adenoamigdalectomia','Drenagem de abcesso periamigdalino (AG)','Drenagem de abcesso retrofaríngeo (AG)','Drenagem de abcesso parafaríngeo (AG)']},
-    {group:'Ouvido pediátrico',items:['Miringotomia com TTT','Otoplastia']},
-    {group:'Via aérea e outros',items:['Laringotraqueobroncoscopia rígida diagnóstica','Traqueotomia pediátrica','Frenotomia lingual','PEA-TC sob sedação (BO)']},
-  ],
-  'Laringologia':[
-    {group:'Microcirurgia endolaríngea — benigna / fonocirurgia',items:[
-      'Microlaringoscopia direta em suspensão — biópsia da laringe',
-      'MLDS — exérese de pólipo da corda vocal',
-      'MLDS — exérese de quisto da corda vocal',
-      'MLDS — exérese de granuloma da corda vocal',
-      'MLDS — cirurgia de Hirano (edema de Reinke)',
-      'MLDS — medialização por injeção (hidroxiapatite de cálcio)',
-      'MLDS — excisão de papiloma laríngeo + mitomicina C',
-      'MLDS — cordotomia posterior',
-      'MLDS — aritenoidectomia parcial com laser CO2',
-      'MLDS — cordectomia tipo I (instrumentos frios)',
-      'MLDS — injeção intracordal de dexametasona',
-      'MLDS — injeção intracordal de toxina botulínica',
-      'MLDS — injeção em banda ventricular de toxina botulínica',
-      'MLDS — glotoplastia de Wendler',
-      'MLDS — Laser Assisted Voice Adjustment (LAVA)',
-    ]},
-    {group:'Microcirurgia endolaríngea — oncológica (laser CO2)',items:['Cordectomia tipo I (laser CO2)','Cordectomia tipo II (laser CO2)','Cordectomia tipo III (laser CO2)','Cordectomia tipo IV (laser CO2)','Cordectomia tipo Va (laser CO2)','Cordectomia tipo Vb (laser CO2)']},
-    {group:'Cirurgia da laringe — oncológica aberta',items:['Laringectomia total','Laringectomia parcial supraglótica','Laringectomia parcial supracricóidea (cricohioidopexia — CHP)','Faringolaringectomia total']},
-    {group:'Patologia do sono',items:['Endoscopia sob sono induzido (DISE)','Uvulopalatoplastia (técnica de Fujita)','Uvulopalatofaringoplastia (UPFP)','Faringoplastia de expansão','Amigdalotomia lingual']},
-  ],
-  'Cervical':[
-    {group:'Patologia benigna — glândulas salivares',items:[
-      'Submaxilectomia',
-      'Excisão de rânula',
-      'Parotidectomia superficial',
-      'Parotidectomia subtotal',
-      'Parotidectomia profunda',
-      'Parotidectomia radical',
-    ]},
-    {group:'Patologia benigna — tiróide',items:[
-      'Hemi-tiroidectomia direita',
-      'Hemi-tiroidectomia esquerda',
-      'Tiroidectomia total',
-      'Istmectomia',
-    ]},
-    {group:'Patologia benigna — outras',items:[
-      'Excisão de quisto do canal tireoglosso (Sistrunk)',
-      'Excisão de quisto branquial',
-      'Cervicotomia exploradora',
-      'Cervicotomia para drenagem de abcesso cervical profundo',
-      'Cervicotomia para drenagem de hematoma cervical',
-      'Adenectomia',
-    ]},
-    {group:'Cavidade oral / Faringe',items:[
-      'Excisão de lesão da mucosa jugal',
-      'Glossectomia parcial',
-      'Hemi-glossectomia',
-      'Glossectomia total',
-      'Pelviglossectomia parcial',
-      'Pelviglossectomia subtotal',
-      'Pelviglossectomia total',
-      'Maxilectomia — meso-estrutura',
-      'Maxilectomia — meso + infra-estrutura',
-      'Maxilectomia total',
-      'Maxilectomia alargada (com exenteração da órbita)',
-      'Mandibulectomia marginal',
-      'Mandibulectomia segmentar',
-      'Hemimandibulectomia',
-      'Mandibulectomia subtotal',
-      'Excisão de lesão do espaço parafaríngeo por via transoral',
-      'Excisão de lesão do espaço parafaríngeo por via cervicotomia',
-    ]},
-    {group:'Oncológica cervical',items:[
-      'Esvaziamento ganglionar cervical seletivo — áreas I–III',
-      'Esvaziamento ganglionar cervical seletivo — áreas II–III',
-      'Esvaziamento ganglionar cervical seletivo — áreas II–IV',
-      'Esvaziamento ganglionar cervical seletivo — áreas I–V',
-      'Esvaziamento ganglionar cervical seletivo — áreas II–V',
-      'Esvaziamento ganglionar cervical radical clássico',
-      'Esvaziamento ganglionar cervical radical modificado',
-      'Amputação do pavilhão auricular parcial',
-      'Amputação do pavilhão auricular total',
-      'Rinectomia total',
-      'Rinectomia parcial',
-      'Excisão de tumor cutâneo',
-    ]},
-    {group:'Traqueia e esófago',items:[
-      'Traqueotomia eletiva',
-      'Traqueotomia de urgência',
-      'Cricotomia emergente',
-      'Traqueoplastia de aumento',
-      'Esofagoscopia rígida',
-    ]},
-    {group:'Cirurgia da laringe e faringe',items:[
-      'Laringectomia total sem tiroidectomia',
-      'Laringectomia total com tiroidectomia',
-      'Faringolaringectomia total',
-      'Colocação de prótese fonatória primária',
-      'Colocação de prótese fonatória secundária',
-      'Excisão de laringocelo',
-      'Redução de fratura laríngea',
-    ]},
-  ],
-  'Cirurgia Plástica Facial':[
-    {group:'Orelha',items:['Otoplastia','Revisão de Otoplastia','Lobuloplastia','Excisão de lesão cutânea (ex: quisto sebáceo)']},
-    {group:'Nariz',items:['Rinoplastia por abordagem aberta estruturada','Rinoplastia por abordagem aberta de preservação','Rinoplastia por abordagem fechada estruturada','Rinoplastia por abordagem fechada de preservação','Rinoplastia de revisão','Redução de fratura nasal']},
-    {group:'Colheitas',items:['Colheita de cartilagem auricular','Colheita de cartilagem da costela','Colheita de fáscia temporal']},
-    {group:'Face',items:['Frontoplastia','Mentoplastia','Tirocondroplastia']},
-  ],
-  'SAOS':[
-    {group:'Palato / Úvula', items:[
-      'Uvulopalatofaringoplastia (UPPP)',
-      'Uvulopalatoplastia (UPP)',
-      'Uvuloplastia',
-      'Palatoplastia anterior',
-      'Palatoplastia por radiofrequência',
-      'Amigdalectomia de adulto',
-    ]},
-    {group:'Faringoplastia', items:[
-      'Faringoplastia farpada',
-      'Faringoplastia de expansão',
-      'Faringoplastia lateral',
-    ]},
-    {group:'Base da língua / Epiglote', items:[
-      'Amigdalectomia lingual — coblation',
-      'Amigdalectomia lingual — laser CO2',
-      'Stiffening epiglottic procedure — laser CO2',
-      'Epiglotectomia medial',
-      'Epiglotectomia lateral',
-      'Supraglotoplastia',
-    ]},
-    {group:'Diagnóstico', items:[
-      'DISE (Drug-Induced Sleep Endoscopy)',
-    ]},
-  ],
-};
-
-// ── GOOGLE SHEETS BACKEND ─────────────────────────────────────────────────
-const URL_KEY = 'orl_script_url';
-let SCRIPT_URL = localStorage.getItem(URL_KEY) || 'https://script.google.com/macros/s/AKfycbzLcjmJhAoglP_ntVxCiRnfo03uv4f8_t9E3xTK0ebTe_H5AlUrVQYo8Dh8JLF8-inyWQ/exec';
-let records = [];
-let editingId = null;
-const PAGE_SIZE = 15;
-let currentPage = 1;
-
-function setSyncStatus(msg, cls='') {
-  const el = document.getElementById('syncStatus');
-  el.textContent = msg;
-  el.className = 'sync-status ' + cls;
-}
-
-function saveScriptUrl() {
-  const val = document.getElementById('scriptUrlInput').value.trim();
-  if (!val.startsWith('https://script.google.com')) {
-    showToast('URL inválido — verifica o link do Apps Script','error'); return;
-  }
-  SCRIPT_URL = val;
-  localStorage.setItem(URL_KEY, val);
-  document.getElementById('configBanner').classList.add('hidden');
-  loadFromSheet();
-}
-
-async function loadFromSheet() {
-  if (!SCRIPT_URL) { setSyncStatus('⚠ Sem URL','err'); renderTable(); return; }
-  setSyncStatus('⏳ A carregar…','loading');
-  try {
-    const res = await fetch(SCRIPT_URL);
-    const data = await res.json();
-    if (data.error) throw new Error(data.error);
-    records = data.records || [];
-    setSyncStatus('✓ Sincronizado','ok');
-    updateSurgeonFilter();
-    renderStats();
-    renderTable();
-  } catch(e) {
-    setSyncStatus('✗ Erro de ligação','err');
-    showToast('Não foi possível carregar da Sheet: ' + e.message,'error');
-  }
-}
-
-async function postToSheet(payload) {
-  if (!SCRIPT_URL) { showToast('Sem ligação à Google Sheet','error'); return false; }
-  try {
-    const res = await fetch(SCRIPT_URL, {
-      method:'POST',
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
-    if (!data.ok) throw new Error(data.error || 'Erro desconhecido');
-    return true;
-  } catch(e) {
-    showToast('Erro ao guardar: ' + e.message,'error');
-    return false;
-  }
-}
-
-function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2,6); }
-
-// ── AREA META ─────────────────────────────────────────────────────────────
-const AREA_META = {
-  'Ouvido':        {cls:'ouvido',    dot:'dot-ouvido',    pill:'pill-ouvido'},
-  'Nariz / Seios': {cls:'nariz',     dot:'dot-nariz',     pill:'pill-nariz'},
-  'Pediátrica':    {cls:'pediatrica',dot:'dot-pediatrica',pill:'pill-pediatrica'},
-  'Laringologia':  {cls:'laringo',   dot:'dot-laringo',   pill:'pill-laringo'},
-  'Cervical':      {cls:'cervical',  dot:'dot-cervical',  pill:'pill-cervical'},
-  'Cirurgia Plástica Facial': {cls:'plastica', dot:'dot-plastica', pill:'pill-plastica'},
-  'SAOS': {cls:'saos', dot:'dot-saos', pill:'pill-saos'},
-};
-
-// ── AUTOCOMPLETE ──────────────────────────────────────────────────────────
-let acActive = -1;
-function buildACOptions(inputEl, dropEl, query) {
-  const areas = [...msState.area];
-  const groups = areas.length===1 ? (PROC_CAT[areas[0]]||[]) : areas.length>1 ? areas.flatMap(a=>PROC_CAT[a]||[]) : Object.values(PROC_CAT).flat();
-  const q = query.toLowerCase();
-  dropEl.innerHTML = '';
-  let total = 0;
-  groups.forEach(g => {
-    const matches = g.items.filter(i => i.toLowerCase().includes(q));
-    if (!matches.length) return;
-    const lbl = document.createElement('div');
-    lbl.className = 'autocomplete-group-label';
-    lbl.textContent = g.group;
-    dropEl.appendChild(lbl);
-    matches.forEach(item => {
-      const opt = document.createElement('div');
-      opt.className = 'autocomplete-option';
-      opt.textContent = item;
-      opt.onmousedown = (e) => { e.preventDefault(); inputEl.value = item; dropEl.classList.remove('open'); acActive = -1; };
-      dropEl.appendChild(opt);
-      total++;
+  // Agrupar por área
+  const porArea = {};
+  registosHoje.forEach(row => {
+    const AREAS_OK = ['Ouvido','Nariz / Seios','Pediátrica','Laringologia','Cervical','Cirurgia Plástica Facial','SAOS'];
+    const found = AREAS_OK.filter(a => String(row[2]).indexOf(a) >= 0);
+    const areas = found.length ? found : ['Sem área'];
+    areas.forEach(area => {
+      if (!porArea[area]) porArea[area] = [];
+      porArea[area].push(row);
     });
   });
-  if (!total) dropEl.innerHTML = '<div class="autocomplete-empty">Sem sugestões — escreva livremente</div>';
-  dropEl.classList.add('open');
-  acActive = -1;
-}
-function acKeydown(e, dropEl) {
-  const opts = [...dropEl.querySelectorAll('.autocomplete-option')];
-  if (!opts.length) return;
-  if (e.key==='ArrowDown'){e.preventDefault();acActive=Math.min(acActive+1,opts.length-1);}
-  else if (e.key==='ArrowUp'){e.preventDefault();acActive=Math.max(acActive-1,0);}
-  else if (e.key==='Enter'&&acActive>=0){e.preventDefault();opts[acActive].onmousedown(e);return;}
-  else if (e.key==='Escape'){dropEl.classList.remove('open');return;}
-  opts.forEach((o,i)=>o.classList.toggle('active',i===acActive));
-  if(acActive>=0) opts[acActive].scrollIntoView({block:'nearest'});
-}
-function onAreaChange() {
-  document.querySelectorAll('#procsContainer .proc-block').forEach(b => {
-    const inp = b.querySelector('.proc-desc-input');
-    const drop = b.querySelector('.autocomplete-dropdown');
-    if (inp&&drop&&drop.classList.contains('open')) buildACOptions(inp,drop,inp.value);
-  });
-}
 
-// ── MULTI-SELECT ──────────────────────────────────────────────────────────
-const AREAS = ['Ouvido','Nariz / Seios','Pediátrica','Laringologia','Cervical','Cirurgia Plástica Facial','SAOS'];
-const msState = {assist: new Set(), area: new Set()};
-function buildOptions(key, filter='') {
-  const container = document.getElementById(key+'Options');
-  const fl = filter ? filter.toLowerCase() : '';
-  const list = key==='area' ? AREAS : TEAM;
-  const names = list.filter(n => !fl||n.toLowerCase().includes(fl));
-  if (!names.length){container.innerHTML='<div class="multiselect-empty">Sem resultados</div>';return;}
-  container.innerHTML = names.map(n=>`<label class="multiselect-option${msState[key].has(n)?' selected':''}"><input type="checkbox" ${msState[key].has(n)?'checked':''} onchange="toggleOption('${key}','${n}',this.checked)">${n}</label>`).join('');
-}
-function toggleOption(key,name,checked){if(checked)msState[key].add(name);else msState[key].delete(name);renderTrigger(key);buildOptions(key,document.querySelector('#'+key+'Dropdown .multiselect-search').value);}
-function renderTrigger(key){
-  const el=document.getElementById(key+'Tags');
-  const s=[...msState[key]];
-  const placeholder = key==='area' ? 'Selecionar área(s)…' : 'Selecionar ajudante(s)…';
-  if(key==='area'){
-    el.innerHTML=s.length?s.map(n=>{const m=AREA_META[n]||{};return`<span class="area-pill ${m.pill||''}" style="font-size:11px"><span class="area-dot ${m.dot||''}"></span>${n}</span>`;}).join(''):`<span class="multiselect-trigger-placeholder">${placeholder}</span>`;
-  } else {
-    el.innerHTML=s.length?s.map(n=>`<span class="tag">${n}</span>`).join(''):`<span class="multiselect-trigger-placeholder">${placeholder}</span>`;
-  }
-}
-function toggleDropdown(key){const dd=document.getElementById(key+'Dropdown');const isOpen=dd.classList.contains('open');closeAllDropdowns();if(!isOpen){dd.classList.add('open');buildOptions(key);dd.querySelector('.multiselect-search').value='';dd.querySelector('.multiselect-search').focus();}}
-function filterOptions(key,val){buildOptions(key,val);}
-function closeAllDropdowns(){document.querySelectorAll('.multiselect-dropdown,.autocomplete-dropdown').forEach(d=>d.classList.remove('open'));}
-document.addEventListener('click',e=>{if(!e.target.closest('.multiselect-wrap')&&!e.target.closest('.autocomplete-wrap'))closeAllDropdowns();});
-function setAssistants(arr){msState.assist=new Set(arr||[]);renderTrigger('assist');}
-function getAssistants(){return[...msState.assist];}
-function setAreas(arr){msState.area=new Set(arr||[]);renderTrigger('area');onAreaChange();}
-function getAreas(){return[...msState.area];}
+  // Construir HTML do email
+  let html = `
+    <div style="font-family: Arial, sans-serif; max-width: 700px; margin: 0 auto; color: #0f1923;">
+      <div style="background: #0f1923; color: white; padding: 20px 24px; border-radius: 6px 6px 0 0;">
+        <div style="font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.7; margin-bottom: 4px;">CHULN · Hospital de Santa Maria</div>
+        <div style="font-size: 20px; font-weight: 600;">Livro Cirúrgico ORL</div>
+        <div style="font-size: 13px; opacity: 0.8; margin-top: 4px;">Resumo do dia ${dataHojeFormatada}</div>
+      </div>
 
-// ── FILTER / STATS / TABLE ─────────────────────────────────────────────────
-function filteredRecords() {
-  const q=document.getElementById('searchInput').value.toLowerCase();
-  const fa=document.getElementById('filterArea').value;
-  const fs=document.getElementById('filterSurgeon').value;
-  return records.filter(r=>{
-    const procText=(r.procs||[]).map(p=>`${p.desc} ${p.surgeon}`).join(' ');
-    const hay=[r.name,r.nsc,r.dx,r.obs,procText,(r.assists||[]).join(' ')].join(' ').toLowerCase();
-    const surgeons=(r.procs||[]).map(p=>p.surgeon);
-    const rAreas=r.areas||[r.area].filter(Boolean);
-    return(!q||hay.includes(q))&&(!fa||rAreas.includes(fa))&&(!fs||surgeons.includes(fs));
-  }).sort((a,b)=>b.date.localeCompare(a.date));
-}
+      <div style="background: #f6f8fa; padding: 16px 24px; border-left: 4px solid #1a5f7a; margin: 0;">
+        <span style="font-size: 24px; font-weight: 700; color: #1a5f7a;">${registosHoje.length}</span>
+        <span style="font-size: 14px; color: #3a4a57; margin-left: 8px;">cirurgia${registosHoje.length !== 1 ? 's' : ''} registada${registosHoje.length !== 1 ? 's' : ''} hoje</span>
+      </div>`;
 
-function renderStats() {
-  const counts={};
-  records.forEach(r=>{(r.areas||[r.area]).filter(Boolean).forEach(a=>{counts[a]=(counts[a]||0)+1;});});
-  let html=`<div class="stat-card"><div class="stat-num">${records.length}</div><div class="stat-label">Total</div></div>`;
-  Object.entries(AREA_META).forEach(([a,m])=>{html+=`<div class="stat-card"><div class="stat-num" style="color:var(--${m.cls})">${counts[a]||0}</div><div class="stat-label"><span class="area-dot ${m.dot}"></span>${a}</div></div>`;});
-  document.getElementById('statsBar').innerHTML=html;
-}
-
-function updateSurgeonFilter() {
-  const sel=document.getElementById('filterSurgeon');const val=sel.value;
-  const all=new Set();records.forEach(r=>(r.procs||[]).forEach(p=>{if(p.surgeon)all.add(p.surgeon);}));
-  sel.innerHTML='<option value="">Todos os cirurgiões</option>'+[...all].sort((a,b)=>a.localeCompare(b,'pt')).map(s=>`<option${s===val?' selected':''}>${s}</option>`).join('');
-}
-
-function renderTable() {
-  const fr=filteredRecords();
-  const totalPages=Math.max(1,Math.ceil(fr.length/PAGE_SIZE));
-  if(currentPage>totalPages)currentPage=totalPages;
-  const slice=fr.slice((currentPage-1)*PAGE_SIZE,currentPage*PAGE_SIZE);
-  const tbody=document.getElementById('tableBody');
-  if(!slice.length){tbody.innerHTML=`<tr class="empty-row"><td colspan="8">Nenhum registo encontrado.</td></tr>`;} else {
-    tbody.innerHTML=slice.map(r=>{
-      const m=AREA_META[r.area]||{};
-      const procs=r.procs||[];
-      const procHtml=procs.length?`<div class="proc-list">${procs.map(p=>{const latMap={D:'D',E:'E',B:'Bil',NA:'N/A'};const latLbl=p.lat?`<span class="lat-tag lat-${p.lat}">${latMap[p.lat]||p.lat}</span>`:'';return`<div class="proc-item">${esc(p.desc).slice(0,48)}${p.desc.length>48?'…':''}${latLbl}<span class="proc-surgeon-tag">${esc(p.surgeon)}</span></div>`;}).join('')}</div>`:'—';
-      const assists=r.assists||[];
-      const assistHtml=assists.length?`<div class="tag-list">${assists.map(a=>`<span class="tag">${esc(a)}</span>`).join('')}</div>`:'<span style="color:var(--ink-mute)">—</span>';
-      return`<tr><td class="mono">${fmtDate(r.date)}</td><td class="patient-name">${esc(r.name)}</td><td class="mono">${esc(r.nsc)}</td><td>${esc(r.dx)}</td><td>${procHtml}</td><td>${assistHtml}</td><td><span class="area-pill ${m.pill||''}"><span class="area-dot ${m.dot||''}"></span>${esc(r.area)}</span></td><td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" onclick="openDetail('${r.id}')">Ver</button> <button class="btn btn-ghost btn-sm" onclick="openEditModal('${r.id}')">Editar</button></td></tr>`;
-    }).join('');
-  }
-  document.getElementById('pageInfo').textContent=`${fr.length} registo${fr.length!==1?'s':''} · pág. ${currentPage}/${totalPages}`;
-  const pb=document.getElementById('pageBtns');pb.innerHTML='';
-  if(totalPages>1){for(let p=1;p<=totalPages;p++){const b=document.createElement('button');b.textContent=p;if(p===currentPage)b.classList.add('active');b.onclick=()=>{currentPage=p;renderTable();};pb.appendChild(b);}}
-}
-
-function fmtDate(d){if(!d)return'—';const[y,m,dd]=d.split('-');return`${dd}/${m}/${y}`;}
-function esc(s=''){return(s+'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
-
-// ── PROC BLOCKS ───────────────────────────────────────────────────────────
-let procCount=0;
-function addProcBlock(desc='',surgeon='',lat=''){
-  procCount++;
-  const container=document.getElementById('procsContainer');
-  const div=document.createElement('div');
-  div.className='proc-block';
-  div.innerHTML=`<div class="proc-block-header"><span class="proc-block-num">Procedimento ${container.children.length+1}</span><button type="button" class="btn-remove-proc" onclick="removeProcBlock(this)">✕</button></div><div class="proc-block-inner"><div class="form-group proc-desc-wrap"><label>Descrição <span class="required">*</span></label><div class="autocomplete-wrap"><input type="text" class="autocomplete-input proc-desc-input" placeholder="Escrever ou escolher da lista…" value="${esc(desc)}" autocomplete="off" oninput="buildACOptions(this,this.closest('.autocomplete-wrap').querySelector('.autocomplete-dropdown'),this.value)" onfocus="buildACOptions(this,this.closest('.autocomplete-wrap').querySelector('.autocomplete-dropdown'),this.value)" onkeydown="acKeydown(event,this.closest('.autocomplete-wrap').querySelector('.autocomplete-dropdown'))"><div class="autocomplete-dropdown"></div></div></div><div class="form-group"><label>Cirurgião <span class="required">*</span></label><select class="proc-surgeon-input"><option value="">— selecionar —</option>${TEAM.map(n=>`<option${n===surgeon?' selected':''}>${n}</option>`).join('')}</select></div><div class="form-group"><label>Lateralidade</label><select class="proc-lat-input"><option value="">—</option><option value="D">Direito</option><option value="E">Esquerdo</option><option value="B">Bilateral</option><option value="NA">Não aplicável</option></select></div></div>`;
-  container.appendChild(div);
-  if(lat){const s=div.querySelector('.proc-lat-input');if(s)s.value=lat;}
-  renumberProcs();
-}
-function removeProcBlock(btn){btn.closest('.proc-block').remove();renumberProcs();}
-function renumberProcs(){document.querySelectorAll('#procsContainer .proc-block').forEach((b,i)=>{b.querySelector('.proc-block-num').textContent=`Procedimento ${i+1}`;});}
-function getProcs(){return[...document.querySelectorAll('#procsContainer .proc-block')].map(b=>({desc:b.querySelector('.proc-desc-input').value.trim(),surgeon:b.querySelector('.proc-surgeon-input').value,lat:b.querySelector('.proc-lat-input').value}));}
-function setProcs(procs){document.getElementById('procsContainer').innerHTML='';procCount=0;(procs||[]).forEach(p=>addProcBlock(p.desc,p.surgeon,p.lat||''));if(!procs||!procs.length)addProcBlock();}
-
-// ── FORM ──────────────────────────────────────────────────────────────────
-function openNewModal(){editingId=null;clearForm();document.getElementById('formModalTitle').textContent='Nova Cirurgia';openModal('formModal');}
-function openEditModal(id){
-  editingId=id;const r=records.find(x=>x.id===id);if(!r)return;
-  document.getElementById('formModalTitle').textContent='Editar Registo';
-  setField('f_date',r.date);setField('f_name',r.name);setField('f_nsc',r.nsc);
-  setField('f_dob',r.dob);setField('f_sex',r.sex);setField('f_dx',r.dx);
-  setField('f_anes_type',r.anes_type);setField('f_obs',r.obs);
-  setProcs(r.procs);setAssistants(r.assists||[]);setAreas(r.areas||[r.area].filter(Boolean));
-  closeModal('detailModal');openModal('formModal');
-}
-function setField(id,val){const el=document.getElementById(id);if(el)el.value=val||'';}
-function clearForm(){
-  ['f_date','f_name','f_nsc','f_dob','f_sex','f_dx','f_anes_type','f_obs'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
-  document.getElementById('f_date').value=new Date().toISOString().split('T')[0];
-  setProcs([]);setAssistants([]);setAreas([]);
-}
-
-async function saveRecord(){
-  const date=document.getElementById('f_date').value;
-  const areas=getAreas();
-  const name=document.getElementById('f_name').value.trim();
-  const nsc=document.getElementById('f_nsc').value.trim();
-  const dx=document.getElementById('f_dx').value.trim();
-  const procs=getProcs();
-  const assists=getAssistants();
-  if(!date||!areas.length||!name||!nsc||!dx){showToast('Preencha todos os campos obrigatórios (*)','error');return;}
-  if(!procs.length||procs.some(p=>!p.desc||!p.surgeon)){showToast('Cada procedimento precisa de descrição e cirurgião','error');return;}
-
-  const record={
-    id:editingId||uid(),date,areas,area:areas[0]||'',name,nsc,
-    dob:document.getElementById('f_dob').value,
-    sex:document.getElementById('f_sex').value,
-    dx,procs,assists,
-    anes_type:document.getElementById('f_anes_type').value,
-    obs:document.getElementById('f_obs').value.trim(),
-    created:editingId?(records.find(r=>r.id===editingId)||{}).created||Date.now():Date.now(),
-    updated:Date.now(),
+  // Cores por área
+  const coresArea = {
+    'Ouvido':                  { bg: '#dbeeff', cor: '#2e86c1' },
+    'Nariz / Seios':           { bg: '#d5f5e3', cor: '#1e8449' },
+    'Pediátrica':              { bg: '#f0e6ff', cor: '#6c3483' },
+    'Laringologia':            { bg: '#fef9e7', cor: '#9a6910' },
+    'Cervical':                { bg: '#fdecea', cor: '#c0392b' },
+    'Cirurgia Plástica Facial':{ bg: '#f0eaf7', cor: '#6d4c8e' },
+    'SAOS':                    { bg: '#e0f4f4', cor: '#0e7c7b' },
   };
 
-  showToast('A guardar…','');
-  const ok = await postToSheet({action:'save', record});
-  if(!ok) return;
+  const latLabels = { D: 'Direito', E: 'Esquerdo', B: 'Bilateral', NA: 'N/A' };
 
-  if(editingId){const idx=records.findIndex(r=>r.id===editingId);if(idx>-1)records[idx]=record;}
-  else records.unshift(record);
+  Object.entries(porArea).forEach(([area, registos]) => {
+    const cores = coresArea[area] || { bg: '#f0f0f0', cor: '#555' };
+    html += `
+      <div style="margin: 20px 24px 0 24px;">
+        <div style="display: inline-block; background: ${cores.bg}; color: ${cores.cor}; padding: 4px 12px; border-radius: 20px; font-size: 12px; font-weight: 600; margin-bottom: 12px;">
+          ${area} — ${registos.length} cirurgia${registos.length !== 1 ? 's' : ''}
+        </div>`;
 
-  showToast(editingId?'Registo atualizado ✓':'Registo guardado ✓','success');
-  closeModal('formModal');
-  updateSurgeonFilter();renderStats();renderTable();
-}
+    registos.forEach(row => {
+      const nome      = row[3] || '—';
+      const nsc       = row[4] || '—';
+      const dx        = row[7] || '—';
+      const procsRaw  = row[8] || '[]';
+      const ajudantes = row[9] ? row[9].split('|').join(', ') : '—';
+      const anestesia = row[10] || '—';
+      const obs       = row[11] || '';
 
-// ── DETAIL ────────────────────────────────────────────────────────────────
-function openDetail(id){
-  const r=records.find(x=>x.id===id);if(!r)return;
-  const m=AREA_META[r.area]||{};
-  const latLabels={D:'Direito',E:'Esquerdo',B:'Bilateral',NA:'Não aplicável'};
-  const procsHtml=(r.procs||[]).map((p,i)=>`<div class="proc-detail-block"><div class="proc-detail-label">Procedimento ${i+1}</div><div class="proc-detail-desc">${esc(p.desc)}${p.lat?` <span class="lat-tag lat-${p.lat}">${latLabels[p.lat]||p.lat}</span>`:''}</div><div class="proc-detail-meta">Cirurgião: <strong>${esc(p.surgeon)}</strong></div></div>`).join('');
-  const assists=r.assists||[];
-  const assistHtml=assists.length?`<div class="tag-list">${assists.map(a=>`<span class="tag">${esc(a)}</span>`).join('')}</div>`:'—';
-  document.getElementById('detailContent').innerHTML=`
-    <div class="detail-field"><div class="detail-key">Data</div><div class="detail-val mono">${fmtDate(r.date)}</div></div>
-    <div class="detail-field"><div class="detail-key">Área(s)</div><div class="detail-val"><div style="display:flex;flex-wrap:wrap;gap:4px">${(r.areas||[r.area]).filter(Boolean).map(a=>{const ma=AREA_META[a]||{};return`<span class="area-pill ${ma.pill||''}"><span class="area-dot ${ma.dot||''}"></span>${esc(a)}</span>`;}).join('')}</div></div></div>
-    <div class="detail-field"><div class="detail-key">Nome do Doente</div><div class="detail-val">${esc(r.name)}</div></div>
-    <div class="detail-field"><div class="detail-key">NSC</div><div class="detail-val mono">${esc(r.nsc)}</div></div>
-    <div class="detail-field"><div class="detail-key">Data de Nascimento</div><div class="detail-val">${r.dob?fmtDate(r.dob):'—'}</div></div>
-    <div class="detail-field"><div class="detail-key">Sexo</div><div class="detail-val">${esc(r.sex)||'—'}</div></div>
-    <div class="detail-field full"><div class="detail-key">Diagnóstico</div><div class="detail-val">${esc(r.dx)}</div></div>
-    <div class="detail-field full"><div class="detail-key">Procedimento(s)</div><div class="detail-val">${procsHtml}</div></div>
-    <div class="detail-field full"><div class="detail-key">Ajudante(s)</div><div class="detail-val">${assistHtml}</div></div>
-    <div class="detail-field"><div class="detail-key">Tipo de Anestesia</div><div class="detail-val">${esc(r.anes_type)||'—'}</div></div>
-    ${r.obs?`<div class="detail-field full"><div class="detail-key">Observações</div><div class="detail-val" style="white-space:pre-wrap">${esc(r.obs)}</div></div>`:''}`;
-  document.getElementById('detailEditBtn').onclick=()=>openEditModal(id);
-  document.getElementById('detailDeleteBtn').onclick=()=>deleteRecord(id);
-  openModal('detailModal');
-}
+      let procs = [];
+      try { procs = JSON.parse(procsRaw); } catch(e) {}
 
-async function deleteRecord(id){
-  if(!confirm('Eliminar este registo? Esta ação não pode ser desfeita.'))return;
-  const ok=await postToSheet({action:'delete',id});
-  if(!ok)return;
-  records=records.filter(r=>r.id!==id);
-  closeModal('detailModal');updateSurgeonFilter();renderStats();renderTable();
-  showToast('Registo eliminado','error');
-}
+      const procsHtml = procs.map(p => {
+        const lat = p.lat ? ` <span style="font-size:10px;background:#f0f0f0;padding:1px 5px;border-radius:3px;color:#666">${latLabels[p.lat]||p.lat}</span>` : '';
+        return `<li style="margin-bottom:4px">${p.desc}${lat} <span style="color:#7a8c99;font-size:11px">— ${p.surgeon}</span></li>`;
+      }).join('');
 
-// ── EXPORT CSV ────────────────────────────────────────────────────────────
-function exportCSV(){
-  const fr=filteredRecords();
-  const rows=[['data','areas','nome','nsc','nasc','sexo','diagnostico','procedimento','lateralidade','cirurgiao','ajudantes','anestesia','observacoes'].join(';')];
-  fr.forEach(r=>{
-    const base=[r.date,(r.areas||[r.area]).filter(Boolean).join(' / '),r.name,r.nsc,r.dob||'',r.sex||'',r.dx];
-    const assistStr=(r.assists||[]).join(' / ');
-    const latLabels={D:'Direito',E:'Esquerdo',B:'Bilateral',NA:'Não aplicável'};
-    (r.procs||[]).forEach(p=>{rows.push([...base,p.desc,latLabels[p.lat]||'',p.surgeon,assistStr,r.anes_type||'',r.obs||''].map(v=>`"${(v||'').replace(/"/g,'""')}"`).join(';'));});
+      html += `
+        <div style="background: white; border: 1px solid #d0dae0; border-radius: 5px; padding: 14px 16px; margin-bottom: 10px;">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
+            <div>
+              <span style="font-weight: 600; font-size: 14px;">${nome}</span>
+              <span style="font-size: 11px; color: #7a8c99; margin-left: 8px; font-family: monospace;">NSC: ${nsc}</span>
+            </div>
+          </div>
+          <div style="font-size: 12px; color: #3a4a57; margin-bottom: 8px;"><strong>Diagnóstico:</strong> ${dx}</div>
+          <div style="font-size: 12px; color: #3a4a57; margin-bottom: 4px;"><strong>Procedimento(s):</strong>
+            <ul style="margin: 4px 0 0 16px; padding: 0;">${procsHtml}</ul>
+          </div>
+          ${ajudantes !== '—' ? `<div style="font-size:12px;color:#3a4a57;margin-top:6px"><strong>Ajudante(s):</strong> ${ajudantes}</div>` : ''}
+          ${anestesia ? `<div style="font-size:12px;color:#3a4a57;margin-top:4px"><strong>Anestesia:</strong> ${anestesia}</div>` : ''}
+          ${obs ? `<div style="font-size:12px;color:#3a4a57;margin-top:6px;padding:8px;background:#f6f8fa;border-radius:4px;border-left:3px solid #d0dae0"><strong>Obs:</strong> ${obs}</div>` : ''}
+        </div>`;
+    });
+
+    html += `</div>`;
   });
-  const blob=new Blob(['\uFEFF'+rows.join('\n')],{type:'text/csv;charset=utf-8'});
-  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
-  a.download=`livro_cirurgico_orl_${new Date().toISOString().slice(0,10)}.csv`;a.click();
-  showToast(`${fr.length} registos exportados ✓`,'success');
+
+  html += `
+      <div style="padding: 16px 24px; font-size: 11px; color: #7a8c99; text-align: center; margin-top: 20px; border-top: 1px solid #d0dae0;">
+        Enviado automaticamente pelo Livro Cirúrgico ORL · CHULN · HSM<br>
+        <a href="https://hsmotorrino-cyber.github.io/Livro-orl" style="color: #1a5f7a;">Abrir o livro</a>
+      </div>
+    </div>`;
+
+  GmailApp.sendEmail(
+    EMAIL_DESTINO,
+    `📋 Livro Cirúrgico ORL — ${dataHojeFormatada} (${registosHoje.length} cirurgia${registosHoje.length !== 1 ? 's' : ''})`,
+    `Resumo do dia ${dataHojeFormatada}: ${registosHoje.length} cirurgia(s) registada(s). Ver email em formato HTML.`,
+    {
+      htmlBody: html,
+      name: EMAIL_REMETENTE_NOME,
+    }
+  );
 }
 
-// ── MODAL HELPERS ─────────────────────────────────────────────────────────
-function openModal(id){document.getElementById(id).classList.add('open');}
-function closeModal(id){document.getElementById(id).classList.remove('open');}
-document.querySelectorAll('.modal-bg').forEach(bg=>{bg.addEventListener('click',e=>{if(e.target===bg)bg.classList.remove('open');});});
+function enviarEmailSemRegistos(dataFormatada) {
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 700px; margin: 0 auto; color: #0f1923;">
+      <div style="background: #0f1923; color: white; padding: 20px 24px; border-radius: 6px 6px 0 0;">
+        <div style="font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.7; margin-bottom: 4px;">CHULN · Hospital de Santa Maria</div>
+        <div style="font-size: 20px; font-weight: 600;">Livro Cirúrgico ORL</div>
+        <div style="font-size: 13px; opacity: 0.8; margin-top: 4px;">Resumo do dia ${dataFormatada}</div>
+      </div>
+      <div style="padding: 24px; text-align: center; color: #7a8c99;">
+        <div style="font-size: 40px; margin-bottom: 12px;">📋</div>
+        <div style="font-size: 16px;">Nenhuma cirurgia registada hoje.</div>
+        <div style="margin-top: 16px;">
+          <a href="https://hsmotorrino-cyber.github.io/Livro-orl" style="background:#1a5f7a;color:white;padding:10px 20px;border-radius:4px;text-decoration:none;font-size:13px;">Abrir o livro</a>
+        </div>
+      </div>
+    </div>`;
 
-// ── TOAST ─────────────────────────────────────────────────────────────────
-let toastTimer;
-function showToast(msg,type='success'){
-  const t=document.getElementById('toast');t.textContent=msg;t.className=`toast ${type} show`;
-  clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2800);
+  GmailApp.sendEmail(
+    EMAIL_DESTINO,
+    `📋 Livro Cirúrgico ORL — ${dataFormatada} (sem registos)`,
+    `Nenhuma cirurgia registada em ${dataFormatada}.`,
+    { htmlBody: html, name: EMAIL_REMETENTE_NOME }
+  );
 }
-
-// ── INIT ──────────────────────────────────────────────────────────────────
-if (SCRIPT_URL) {
-  document.getElementById('configBanner').classList.add('hidden');
-  document.getElementById('scriptUrlInput').value = SCRIPT_URL;
-  loadFromSheet();
-} else {
-  setSyncStatus('⚠ Sem configuração','err');
-  renderStats();
-  renderTable();
-}
-</script>
-</body>
-</html>
